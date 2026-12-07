@@ -1,0 +1,98 @@
+name: Deploy site and DGLive stats
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout site
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: bluebonnet-tech-portfolio
+
+      - name: Checkout core
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: aruizdevelops/bluebonnet-tech-core
+          path: bluebonnet-tech-core
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            bluebonnet-tech-portfolio/package-lock.json
+            bluebonnet-tech-portfolio/dglive-stats-src/package-lock.json
+
+      - name: Install and build portfolio
+        working-directory: bluebonnet-tech-portfolio
+        env:
+          NEXT_PUBLIC_UNSUBSCRIBE_ENDPOINT: ${{ vars.UNSUBSCRIBE_ENDPOINT }}
+          NEXT_PUBLIC_APPROVAL_PROXY_URL: ${{ vars.APPROVAL_PROXY_URL || 'https://strengthening-aside-coming-depot.trycloudflare.com' }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install and build DGLive stats
+        working-directory: bluebonnet-tech-portfolio/dglive-stats-src
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Merge site root with /dglive-stats/
+        run: |
+          set -eu
+          root="bluebonnet-tech-portfolio"
+          publish="site-publish"
+          rm -rf "$publish"
+          mkdir -p "$publish"
+          cp -a "$root/out/." "$publish/"
+          rm -rf "$publish/dglive-stats"
+          if [ -f "$root/dglive-stats-src/out/index.html" ]; then
+            mkdir -p "$publish/dglive-stats"
+            cp -a "$root/dglive-stats-src/out/." "$publish/dglive-stats/"
+          elif [ -f "$root/dglive-stats-src/out/dglive-stats/index.html" ]; then
+            cp -a "$root/dglive-stats-src/out/dglive-stats" "$publish/"
+          else
+            echo "DGLive stats export was not produced" >&2
+            exit 1
+          fi
+          test -f "$publish/index.html"
+          test -f "$publish/dglive-stats/index.html"
+          grep -q "default-src 'none'" "$publish/dglive-stats/index.html"
+          grep -q "frame-buster.js" "$publish/dglive-stats/index.html"
+          grep -q "noindex,nofollow" "$publish/dglive-stats/index.html"
+
+      - name: Setup Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site-publish
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
