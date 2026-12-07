@@ -1,23 +1,28 @@
 name: Deploy to GitHub Pages
 
+# Push deploys run in pages.yml, which publishes this portfolio together
+# with /dglive-stats/. This workflow no longer deploys: a second Pages
+# upload would replace that combined site with the portfolio alone.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-retired
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Superseded by pages.yml
+        run: |
+          echo "This workflow no longer deploys the site."
+          echo "Push deploys run in .github/workflows/pages.yml."
+          exit 1
+
       - name: Checkout portfolio
         uses: actions/checkout@v4
         with:
